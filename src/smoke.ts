@@ -1,0 +1,174 @@
+import assert from 'node:assert/strict';
+import {
+  EXCHANGE_INFOS,
+  createMarketAgentGraph,
+  createMemoryCheckpointer,
+  runMarketBrief,
+} from './index.js';
+import {
+  getOrderBookTool,
+  listSupportedExchangesTool,
+} from './tools.js';
+
+const HLP_VAULT = '0xdfc24b077bc1425ad1dea75bcb6f8158e10df303';
+
+async function main(): Promise<void> {
+  // 1. Verify all 10 active Siebly SDK exchanges are registered
+  assert.equal(EXCHANGE_INFOS.length, 10, 'Expected 10 active exchanges');
+  console.log('[1/8] Exchanges registered:', EXCHANGE_INFOS.map((e) => e.id).join(', '));
+
+  // 2. Fast-path StateGraph run (BTC, high alert threshold skips inspectLiquidity)
+  const fastResult = await runMarketBrief({
+    symbol: 'BTC',
+    spreadAlertBps: 10_000,
+    includeDeepLiquidity: false,
+    includeLiveWs: false,
+    candleInterval: '1h',
+    candleLimit: 12,
+  });
+  assert.ok(fastResult.spread, 'Expected cross-exchange spread');
+  assert.equal(
+    fastResult.spread.errors.length,
+    0,
+    `Expected 0 exchange errors, got: ${JSON.stringify(fastResult.spread.errors)}`,
+  );
+  assert.equal(fastResult.spread.tickers.length, 10, 'Expected 10/10 exchanges reporting');
+  assert.equal(fastResult.candles.length, 12, 'Expected 12 hourly BTC candles');
+  assert.ok(fastResult.brief, 'Expected synthesized brief');
+  assert.deepEqual(fastResult.visitedNodes, [
+    'scanSpread',
+    'inspectHyperliquid',
+    'synthesizeBrief',
+  ]);
+  console.log(
+    `[2/8] Fast-path BTC graph PASS: 10/10 exchanges ok, spread=${fastResult.spread.crossExchangeSpreadBps} bps, bestBid=${fastResult.spread.bestBidExchange}@${fastResult.spread.bestBidPrice}, bestAsk=${fastResult.spread.bestAskExchange}@${fastResult.spread.bestAskPrice}, last1hClose=${fastResult.brief.latestCandleClose}`,
+  );
+
+  // 3. Conditional deep-liquidity + live Hyperliquid WebSocket branch (ETH)
+  const deepResult = await runMarketBrief({
+    symbol: 'ETH',
+    includeDeepLiquidity: true,
+    includeLiveWs: true,
+    candleInterval: '1h',
+    candleLimit: 6,
+  });
+  assert.ok(
+    deepResult.visitedNodes.includes('inspectLiquidity'),
+    'Expected inspectLiquidity node to run',
+  );
+  assert.ok(
+    deepResult.liquidityBooks.length >= 2,
+    `Expected >= 2 deep order books, got ${deepResult.liquidityBooks.length}`,
+  );
+  assert.ok(deepResult.liveMidsSnapshot, 'Expected live Hyperliquid WS allMids snapshot');
+  assert.ok(
+    deepResult.liveMidsSnapshot.totalCoins > 50,
+    'Expected > 50 coins in live allMids snapshot',
+  );
+  assert.ok(
+    deepResult.liveMidsSnapshot.symbolMid !== null,
+    'Expected ETH mid price in live WS snapshot',
+  );
+  console.log(
+    `[3/8] Deep-liquidity + live WS ETH graph PASS: books=${deepResult.liquidityBooks.map((b) => b.exchange).join(',')}, liveEthMid=${deepResult.liveMidsSnapshot.symbolMid}, totalCoins=${deepResult.liveMidsSnapshot.totalCoins}`,
+  );
+
+  // 4. Read-only Hyperliquid account branch (HLP vault)
+  const accountResult = await runMarketBrief({
+    symbol: 'SOL',
+    spreadAlertBps: 10_000,
+    accountAddress: HLP_VAULT,
+    candleLimit: 4,
+  });
+  assert.ok(
+    accountResult.visitedNodes.includes('inspectAccount'),
+    'Expected inspectAccount node to run',
+  );
+  assert.ok(accountResult.accountSummary, 'Expected HLP vault account summary');
+  assert.ok(
+    accountResult.accountSummary.accountValue > 0,
+    'Expected positive HLP vault account value',
+  );
+  console.log(
+    `[4/8] Read-only HLP vault branch PASS: accountValue=$${accountResult.accountSummary.accountValue.toLocaleString('en-US')}, positions=${accountResult.accountSummary.positions.length}`,
+  );
+
+  // 5. Invalid Ethereum address guard
+  const invalidAccountResult = await runMarketBrief({
+    symbol: 'BTC',
+    spreadAlertBps: 10_000,
+    accountAddress: 'not-an-eth-address',
+    candleLimit: 4,
+  });
+  assert.equal(invalidAccountResult.accountSummary, null);
+  assert.ok(
+    invalidAccountResult.accountError?.includes('Invalid Ethereum address'),
+    'Expected clean invalid address error',
+  );
+  console.log('[5/8] Invalid Ethereum address guard PASS:', invalidAccountResult.accountError);
+
+  // 6. MemorySaver checkpointing and thread state retrieval
+  const checkpointer = createMemoryCheckpointer();
+  const threadId = 'smoke-thread-btc';
+  const checkpointedGraph = createMarketAgentGraph({ checkpointer });
+  await checkpointedGraph.invoke(
+    { symbol: 'BTC', spreadAlertBps: 10_000, candleLimit: 4 },
+    { configurable: { thread_id: threadId } },
+  );
+  const savedState = await checkpointedGraph.getState({
+    configurable: { thread_id: threadId },
+  });
+  assert.equal(savedState.values.symbol, 'BTC');
+  assert.ok(savedState.values.brief, 'Expected brief persisted in MemorySaver checkpoint');
+  console.log(
+    `[6/8] MemorySaver checkpointing PASS: thread=${threadId}, savedNodes=${savedState.values.visitedNodes.join(' -> ')}`,
+  );
+
+  // 7. Node-by-node graph.stream() execution
+  const streamedNodes: string[] = [];
+  const streamGraph = createMarketAgentGraph();
+  const stream = await streamGraph.stream({
+    symbol: 'ETH',
+    spreadAlertBps: 10_000,
+    candleLimit: 4,
+  });
+  for await (const chunk of stream) {
+    for (const nodeName of Object.keys(chunk)) {
+      streamedNodes.push(nodeName);
+    }
+  }
+  assert.deepEqual(streamedNodes, [
+    'scanSpread',
+    'inspectHyperliquid',
+    'synthesizeBrief',
+  ]);
+  console.log('[7/8] graph.stream() PASS: streamed nodes =', streamedNodes.join(' -> '));
+
+  // 8. LangChain @langchain/core tool() wrappers
+  const exchangesJson = String(await listSupportedExchangesTool.invoke({}));
+  const parsedExchanges = JSON.parse(exchangesJson) as ReadonlyArray<{ id: string }>;
+  assert.equal(parsedExchanges.length, 10);
+
+  const solBookJson = String(
+    await getOrderBookTool.invoke({ exchange: 'hyperliquid', symbol: 'SOL', depth: 5 }),
+  );
+  const solBook = JSON.parse(solBookJson) as {
+    exchange: string;
+    bids: Array<{ price: number }>;
+    asks: Array<{ price: number }>;
+    spreadBps: number | null;
+  };
+  assert.equal(solBook.exchange, 'hyperliquid');
+  assert.ok(solBook.bids.length > 0 && solBook.asks.length > 0);
+  console.log(
+    `[8/8] LangChain tool() wrappers PASS: 10 exchanges listed, Hyperliquid SOL bid=${solBook.bids[0]?.price} ask=${solBook.asks[0]?.price} spread=${solBook.spreadBps} bps`,
+  );
+
+  console.log('\nALL 8/8 LIVE MAINNET SMOKE CHECKS PASSED.');
+  process.exit(0);
+}
+
+main().catch((err) => {
+  console.error('Smoke test failed:', err);
+  process.exit(1);
+});
