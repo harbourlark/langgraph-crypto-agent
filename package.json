@@ -1,6 +1,6 @@
 {
   "name": "langgraph-crypto-agent",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "LangGraph.js stateful multi-node market intelligence workflow and tools for Hyperliquid perpetuals and 10 crypto exchanges in strict TypeScript. No API keys needed.",
   "type": "module",
   "license": "MIT",
@@ -14,29 +14,54 @@
     "./tools": {
       "types": "./dist/tools.d.ts",
       "import": "./dist/tools.js"
+    },
+    "./graph": {
+      "types": "./dist/graph.d.ts",
+      "import": "./dist/graph.js"
+    },
+    "./exchanges": {
+      "types": "./dist/exchanges.d.ts",
+      "import": "./dist/exchanges.js"
+    },
+    "./clients": {
+      "types": "./dist/clients.d.ts",
+      "import": "./dist/clients.js"
+    },
+    "./validation": {
+      "types": "./dist/validation.d.ts",
+      "import": "./dist/validation.js"
     }
   },
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
+    "prepublishOnly": "npm run typecheck && npm run build",
     "smoke": "npm run build && node dist/smoke.js"
   },
   "keywords": [
     "langgraph",
+    "langgraphjs",
     "langchain",
     "ai-agents",
     "typescript",
     "hyperliquid",
-    "crypto",
+    "hyperliquid-api",
+    "hyperliquid-sdk",
+    "crypto-exchange-api",
     "market-data",
     "orderbook",
     "websocket",
     "binance",
     "bybit",
     "okx",
+    "bitget",
+    "kucoin",
+    "gateio",
     "coinbase",
     "kraken",
-    "perpetuals"
+    "htx",
+    "perpetuals",
+    "siebly"
   ],
   "engines": {
     "node": ">=20.0.0"
@@ -61,13 +86,20 @@
     "typescript": "^5.8.0"
   },
   "files": [
-    "dist"
+    "dist",
+    "!dist/smoke.js",
+    "!dist/smoke.d.ts",
+    "README.md",
+    "LICENSE",
+    "SECURITY.md",
+    "CONTRIBUTING.md",
+    "CHANGELOG.md"
   ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/harbourlark/langgraph-crypto-agent.git"
   },
-  "homepage": "https://docs.siebly.com/",
+  "homepage": "https://docs.siebly.com/hyperliquid/",
   "bugs": {
     "url": "https://github.com/harbourlark/langgraph-crypto-agent/issues"
   }

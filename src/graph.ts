@@ -7,20 +7,26 @@ import {
 } from '@langchain/langgraph';
 import type { CandleInterval } from '@siebly/hyperliquid-api';
 import {
-  EXCHANGE_INFOS,
   captureHyperliquidMidsSnapshot,
   fetchCrossExchangeSpread,
   fetchHyperliquidAccount,
   fetchHyperliquidCandles,
   fetchHyperliquidPerps,
   fetchOrderBook,
-  isValidEthereumAddress,
-  normalizeBase,
 } from './exchanges.js';
-import type {
-  Candle,
-  CrossExchangeSpread,
-  ExchangeId,
+import {
+  assertValidCandleInterval,
+  assertValidPositiveInt,
+  assertValidSymbol,
+  assertValidTimeoutMs,
+  isValidEthereumAddress,
+  resolveExchanges,
+} from './validation.js';
+import {
+  ALL_EXCHANGES,
+  type Candle,
+  type CrossExchangeSpread,
+  type ExchangeId,
   HyperliquidAccountSummary,
   HyperliquidPerpSummary,
   MarketBrief,
@@ -30,8 +36,16 @@ import type {
 
 export const MarketAgentState = Annotation.Root({
   symbol: Annotation<string>({
-    reducer: (_left, right) => normalizeBase(right),
+    reducer: (_left, right) => assertValidSymbol(right),
     default: () => 'BTC',
+  }),
+  exchanges: Annotation<ExchangeId[]>({
+    reducer: (_left, right) => resolveExchanges(right),
+    default: () => [...ALL_EXCHANGES],
+  }),
+  timeoutMs: Annotation<number>({
+    reducer: (_left, right) => assertValidTimeoutMs(right, 15_000),
+    default: () => 15_000,
   }),
   spreadAlertBps: Annotation<number>({
     reducer: (_left, right) => right,
@@ -50,11 +64,11 @@ export const MarketAgentState = Annotation.Root({
     default: () => null,
   }),
   candleInterval: Annotation<CandleInterval>({
-    reducer: (_left, right) => right,
+    reducer: (_left, right) => assertValidCandleInterval(right),
     default: () => '1h',
   }),
   candleLimit: Annotation<number>({
-    reducer: (_left, right) => right,
+    reducer: (_left, right) => assertValidPositiveInt('candleLimit', Math.round(right), 1, 500),
     default: () => 12,
   }),
   spread: Annotation<CrossExchangeSpread | null>({
@@ -100,6 +114,8 @@ export type MarketAgentInput = Partial<
   Pick<
     MarketAgentStateType,
     | 'symbol'
+    | 'exchanges'
+    | 'timeoutMs'
     | 'spreadAlertBps'
     | 'includeDeepLiquidity'
     | 'includeLiveWs'
@@ -112,7 +128,9 @@ export type MarketAgentInput = Partial<
 async function scanSpreadNode(
   state: MarketAgentStateType,
 ): Promise<Partial<MarketAgentStateType>> {
-  const spread = await fetchCrossExchangeSpread(state.symbol);
+  const spread = await fetchCrossExchangeSpread(state.symbol, state.exchanges, {
+    timeoutMs: state.timeoutMs,
+  });
   return {
     spread,
     visitedNodes: ['scanSpread'],
@@ -245,7 +263,7 @@ function synthesizeBriefNode(
     `Workflow path: ${visitedNodes.join(' -> ')}`,
     '',
     '## Cross-Exchange Spread (10 Venues)',
-    `- Exchanges reporting: ${spread?.tickers.length ?? 0}/${EXCHANGE_INFOS.length}`,
+    `- Exchanges reporting: ${spread?.tickers.length ?? 0}/${state.exchanges.length}`,
     `- Best bid: ${spread?.bestBidExchange ?? 'n/a'} @ ${spread?.bestBidPrice ?? 'n/a'}`,
     `- Best ask: ${spread?.bestAskExchange ?? 'n/a'} @ ${spread?.bestAskPrice ?? 'n/a'}`,
     `- Cross-exchange spread: ${spreadBps !== null ? `${spreadBps} bps` : 'n/a'} (alert threshold: ${state.spreadAlertBps} bps, triggered: ${spreadAlertTriggered})`,
@@ -302,7 +320,7 @@ function synthesizeBriefNode(
     generatedAt: new Date().toISOString(),
     spreadAlertTriggered,
     exchangesReporting: spread?.tickers.length ?? 0,
-    exchangesTotal: EXCHANGE_INFOS.length,
+    exchangesTotal: state.exchanges.length,
     crossExchangeSpreadBps: spreadBps,
     bestBidExchange: spread?.bestBidExchange ?? null,
     bestBidPrice: spread?.bestBidPrice ?? null,

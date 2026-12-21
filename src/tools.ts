@@ -40,13 +40,26 @@ export const listSupportedExchangesTool = tool(
 );
 
 export const getCrossExchangeSpreadTool = tool(
-  async ({ symbol }) => JSON.stringify(await fetchCrossExchangeSpread(symbol)),
+  async ({ symbol, exchanges, timeoutMs }) =>
+    JSON.stringify(await fetchCrossExchangeSpread(symbol, exchanges, { timeoutMs })),
   {
     name: 'get_cross_exchange_spread',
     description:
-      'Fetch live best bid, best ask, mid price, and cross-exchange spread in basis points across all 10 exchanges concurrently.',
+      'Fetch live best bid, best ask, mid price, and cross-exchange spread in basis points across all 10 exchanges (or a chosen subset) concurrently.',
     schema: z.object({
       symbol: z.string().min(1).describe('Base asset symbol such as BTC, ETH, or SOL'),
+      exchanges: z
+        .array(exchangeSchema)
+        .min(1)
+        .optional()
+        .describe('Optional subset of exchanges to query (defaults to all 10 active Siebly SDK venues)'),
+      timeoutMs: z
+        .number()
+        .int()
+        .min(500)
+        .max(120_000)
+        .optional()
+        .describe('Optional per-exchange request timeout in milliseconds (default 15000)'),
     }),
   },
 );

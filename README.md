@@ -1,16 +1,16 @@
 # langgraph-crypto-agent
 
-A stateful [LangGraph.js](https://github.com/langchain-ai/langgraphjs) multi-node market intelligence workflow and tool kit in strict TypeScript covering Hyperliquid perpetuals and 10 major crypto exchanges. No API keys or LLM credentials are needed to run the graph or live mainnet smoke test.
+A stateful [LangGraph.js](https://github.com/langchain-ai/langgraphjs) multi-node market intelligence workflow and tool kit in strict TypeScript covering Hyperliquid perpetuals and all 10 active [Siebly](https://siebly.io/) crypto exchange SDKs. No API keys or LLM credentials are needed to run the graph or the live mainnet smoke test.
 
-Built on the [Siebly](https://siebly.io/) TypeScript exchange SDKs ([docs.siebly.com](https://docs.siebly.com/), [siebly.com](https://siebly.com/)).
+Built on the [Siebly](https://siebly.com/) TypeScript exchange SDKs ([docs.siebly.com](https://docs.siebly.com/), [Hyperliquid docs](https://docs.siebly.com/hyperliquid/)).
 
 ## Workflow Architecture
 
-The compiled `StateGraph` (`createMarketAgentGraph()`) runs deterministic, typed market-data nodes with conditional branching and optional `MemorySaver` checkpointing:
+The compiled `StateGraph` (`createMarketAgentGraph()`) runs deterministic, typed market-data nodes with conditional branching, per-exchange client reuse, request timeouts, and optional `MemorySaver` checkpointing:
 
 ```text
 START
-  -> scanSpread (concurrent 10-exchange spread fan-out via Promise.allSettled)
+  -> scanSpread (concurrent spread fan-out across all 10 exchanges or a chosen subset)
   -> inspectHyperliquid (perpetual funding APR, open interest, 24h volume, OHLCV candles)
   -> [conditional]
        |-- spread >= spreadAlertBps OR includeDeepLiquidity OR includeLiveWs
@@ -21,103 +21,105 @@ START
   -> END
 ```
 
+## Key Features
+
+- **All 10 active Siebly SDKs**: concurrent L2 order books and cross-exchange spreads across Hyperliquid, Binance, Bybit, OKX, Bitget, KuCoin, Gate.io, Coinbase, Kraken, and HTX.
+- **Lazy client caching**: `src/clients.ts` lazily creates and reuses one public Siebly REST client per exchange across graph nodes and tool calls, with zero hardcoded exchange URLs.
+- **Strict validation and timeouts**: `src/validation.ts` validates symbols, candle intervals, timeouts, Ethereum addresses, and deduplicates caller-supplied exchange lists.
+- **LangGraph.js native primitives**: `Annotation.Root`, conditional edges, `MemorySaver` thread checkpointing, and `graph.stream()` node-by-node streaming.
+- **LangChain `tool()` wrappers**: ready-to-bind `@langchain/core` tools (`listSupportedExchangesTool`, `getCrossExchangeSpreadTool`, `getOrderBookTool`, `getHyperliquidPerpsTool`, `getHyperliquidCandlesTool`, `getHyperliquidAccountTool`) with Zod schemas.
+
 ## Supported Exchanges (All 10 Active Siebly SDKs)
 
-| Exchange | SDK Package | GitHub Repo |
-| --- | --- | --- |
-| Hyperliquid | `@siebly/hyperliquid-api` | [sieblyio/hyperliquid-api](https://github.com/sieblyio/hyperliquid-api) |
-| Binance | `binance` | [sieblyio/binance](https://github.com/sieblyio/binance) |
-| Bybit | `bybit-api` | [sieblyio/bybit-api](https://github.com/sieblyio/bybit-api) |
-| OKX | `okx-api` | [sieblyio/okx-api](https://github.com/sieblyio/okx-api) |
-| Bitget | `bitget-api` | [sieblyio/bitget-api](https://github.com/sieblyio/bitget-api) |
-| KuCoin | `kucoin-api` | [sieblyio/kucoin-api](https://github.com/sieblyio/kucoin-api) |
-| Gate.io | `gateio-api` | [sieblyio/gateio-api](https://github.com/sieblyio/gateio-api) |
-| Coinbase | `coinbase-api` | [sieblyio/coinbase-api](https://github.com/sieblyio/coinbase-api) |
-| Kraken | `@siebly/kraken-api` | [sieblyio/kraken-api](https://github.com/sieblyio/kraken-api) |
-| HTX | `@siebly/htx-api` | [sieblyio/htx-api](https://github.com/sieblyio/htx-api) |
-
-Hyperliquid SDK docs: [https://docs.siebly.com/hyperliquid/](https://docs.siebly.com/hyperliquid/)
+| Exchange | SDK Package | GitHub Repo | Docs |
+| --- | --- | --- | --- |
+| Hyperliquid | `@siebly/hyperliquid-api` | [sieblyio/hyperliquid-api](https://github.com/sieblyio/hyperliquid-api) | [docs.siebly.com/hyperliquid/](https://docs.siebly.com/hyperliquid/) |
+| Binance | `binance` | [tiagosiebler/binance](https://github.com/tiagosiebler/binance) | [docs.siebly.com/binance/](https://docs.siebly.com/binance/) |
+| Bybit | `bybit-api` | [tiagosiebler/bybit-api](https://github.com/tiagosiebler/bybit-api) | [docs.siebly.com/bybit/](https://docs.siebly.com/bybit/) |
+| OKX | `okx-api` | [tiagosiebler/okx-api](https://github.com/tiagosiebler/okx-api) | [docs.siebly.com/okx/](https://docs.siebly.com/okx/) |
+| Bitget | `bitget-api` | [tiagosiebler/bitget-api](https://github.com/tiagosiebler/bitget-api) | [docs.siebly.com/bitget/](https://docs.siebly.com/bitget/) |
+| KuCoin | `kucoin-api` | [tiagosiebler/kucoin-api](https://github.com/tiagosiebler/kucoin-api) | [docs.siebly.com/kucoin/](https://docs.siebly.com/kucoin/) |
+| Gate.io | `gateio-api` | [tiagosiebler/gateio-api](https://github.com/tiagosiebler/gateio-api) | [docs.siebly.com/gate/](https://docs.siebly.com/gate/) |
+| Coinbase | `coinbase-api` | [tiagosiebler/coinbase-api](https://github.com/tiagosiebler/coinbase-api) | [docs.siebly.com/coinbase/](https://docs.siebly.com/coinbase/) |
+| Kraken | `@siebly/kraken-api` | [sieblyio/kraken-api](https://github.com/sieblyio/kraken-api) | [docs.siebly.com/kraken/](https://docs.siebly.com/kraken/) |
+| HTX | `@siebly/htx-api` | [sieblyio/htx-api](https://github.com/sieblyio/htx-api) | [docs.siebly.com/htx/](https://docs.siebly.com/htx/) |
 
 ## Quick Start
 
+Requires Node.js >= 20.
+
 ```bash
 npm install
+npm run typecheck
+npm run build
 npm run smoke
 ```
 
-`npm run smoke` compiles the TypeScript source and runs 8 live mainnet checks with zero API keys:
-1. Confirms all 10 active exchanges are registered.
-2. Runs the fast-path `BTC` `StateGraph` and verifies 10/10 exchanges report with 0 errors.
-3. Triggers the conditional `inspectLiquidity` branch for `ETH` with deep multi-venue L2 order books and a live `@siebly/hyperliquid-api` `WebsocketClient` `allMids` snapshot (with clean socket teardown).
-4. Runs the read-only `inspectAccount` branch against the Hyperliquid HLP vault.
-5. Verifies invalid Ethereum addresses return a clean `accountError` without failing the graph.
-6. Verifies `MemorySaver` checkpointing and `graph.getState()` persistence by `thread_id`.
-7. Verifies node-by-node `graph.stream()` execution.
-8. Invokes the exported `@langchain/core` `tool()` wrappers directly.
-
 ## Usage
 
-### Run the LangGraph Workflow
+### Run the LangGraph.js workflow
 
 ```ts
-import { createMemoryCheckpointer, runMarketBrief } from 'langgraph-crypto-agent';
+import {
+  createMemoryCheckpointer,
+  runMarketBrief,
+} from 'langgraph-crypto-agent';
 
 const checkpointer = createMemoryCheckpointer();
 
 const result = await runMarketBrief(
   {
     symbol: 'BTC',
+    exchanges: ['hyperliquid', 'binance', 'bybit', 'okx', 'coinbase'],
+    timeoutMs: 10_000,
     spreadAlertBps: 5,
     includeDeepLiquidity: true,
     includeLiveWs: true,
     candleInterval: '1h',
     candleLimit: 12,
   },
-  { checkpointer, threadId: 'btc-desk-1' },
+  { checkpointer, threadId: 'btc-brief-1' },
 );
 
 console.log(result.brief?.markdown);
 ```
 
-### Stream Node Updates
+### Bind the tools to a LangGraph or LangChain agent
 
 ```ts
-import { createMarketAgentGraph } from 'langgraph-crypto-agent';
+import {
+  getCrossExchangeSpreadTool,
+  getHyperliquidPerpsTool,
+  getOrderBookTool,
+  listSupportedExchangesTool,
+} from 'langgraph-crypto-agent/tools';
 
-const graph = createMarketAgentGraph();
-const stream = await graph.stream({ symbol: 'ETH', includeDeepLiquidity: true });
-
-for await (const update of stream) {
-  console.log(Object.keys(update));
-}
+const tools = [
+  listSupportedExchangesTool,
+  getCrossExchangeSpreadTool,
+  getOrderBookTool,
+  getHyperliquidPerpsTool,
+];
 ```
 
-### Attach Tools to an LLM-Driven LangGraph Agent
+### Subpath Exports
 
-The `langgraph-crypto-agent/tools` entry point exports Zod-validated `@langchain/core/tools` definitions ready for `bindTools()` or a LangGraph `ToolNode`:
+- `langgraph-crypto-agent` (full barrel)
+- `langgraph-crypto-agent/graph` (`createMarketAgentGraph`, `runMarketBrief`, `createMemoryCheckpointer`, `MarketAgentState`)
+- `langgraph-crypto-agent/tools` (LangChain `tool()` wrappers)
+- `langgraph-crypto-agent/exchanges` (market-data and Hyperliquid WebSocket helpers)
+- `langgraph-crypto-agent/clients` (`getPublicClient`, `getHyperliquidClient`, `clearClientCache`, `publicClientCacheSize`)
+- `langgraph-crypto-agent/validation` (`assertValidSymbol`, `resolveExchanges`, `assertValidCandleInterval`, `assertValidTimeoutMs`, `isValidEthereumAddress`)
 
-```ts
-import { createCryptoMarketTools } from 'langgraph-crypto-agent/tools';
+## Security and API Keys
 
-const tools = createCryptoMarketTools();
-// Includes: list_supported_exchanges, get_cross_exchange_spread, get_order_book,
-// get_hyperliquid_perps, get_hyperliquid_candles, get_hyperliquid_account
-```
+This package uses public, read-only endpoints only and requires zero API keys. If you extend the workflow with authenticated exchange calls using the underlying Siebly SDKs, always apply strict IP whitelists on your exchange API keys and grant only the minimum permissions needed for the capabilities your workflow uses. See [SECURITY.md](./SECURITY.md) for reporting details.
 
-## API Key and Wallet Security
+## Links
 
-Everything in this repository uses public, read-only market data and requires no credentials. If you extend the workflow with authenticated exchange calls or order execution:
-
-- Keep exchange API keys and private keys strictly server-side; never expose them in browser bundles, client-side state, or checkpoint logs.
-- Enforce strict IP whitelists on every exchange API key.
-- Grant only the minimum permissions needed for the required capabilities (for example, read-only or trade-only without withdrawal rights).
-- On Hyperliquid, use dedicated API/agent wallets rather than your main wallet private key.
-
-## Documentation and Links
-
-- Hyperliquid SDK Docs: [https://docs.siebly.com/hyperliquid/](https://docs.siebly.com/hyperliquid/)
-- All Siebly SDK Docs: [https://docs.siebly.com/](https://docs.siebly.com/)
-- Siebly: [https://siebly.io/](https://siebly.io/) and [https://siebly.com/](https://siebly.com/)
+- Siebly website: [siebly.io](https://siebly.io/) and [siebly.com](https://siebly.com/)
+- Siebly documentation: [docs.siebly.com](https://docs.siebly.com/)
+- Hyperliquid TypeScript SDK docs: [docs.siebly.com/hyperliquid/](https://docs.siebly.com/hyperliquid/)
 
 ## Licence
 

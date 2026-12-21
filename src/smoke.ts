@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
 import {
   EXCHANGE_INFOS,
+  assertValidCandleInterval,
+  assertValidSymbol,
+  assertValidTimeoutMs,
+  clearClientCache,
   createMarketAgentGraph,
   createMemoryCheckpointer,
+  getPublicClient,
+  publicClientCacheSize,
+  resolveExchanges,
   runMarketBrief,
 } from './index.js';
 import {
@@ -13,9 +20,48 @@ import {
 const HLP_VAULT = '0xdfc24b077bc1425ad1dea75bcb6f8158e10df303';
 
 async function main(): Promise<void> {
+  // 0a. Verify lazy per-exchange Siebly REST client cache reuse
+  clearClientCache();
+  assert.equal(publicClientCacheSize(), 0, 'Expected empty cache after clearClientCache()');
+  const hlA = getPublicClient('hyperliquid');
+  const hlB = getPublicClient('hyperliquid');
+  assert.strictEqual(hlA, hlB, 'Expected identical cached Hyperliquid client instance');
+  assert.equal(publicClientCacheSize(), 1);
+  console.log('[0a/11] Lazy Siebly client cache reuse PASS');
+
+  // 0b. Verify strict input validation & exchange deduplication
+  assert.equal(assertValidSymbol('btc-usdt'), 'BTC');
+  assert.throws(() => assertValidSymbol('   '), /Invalid asset symbol/);
+  assert.throws(() => assertValidSymbol('BTC!@#'), /Invalid asset symbol/);
+  assert.deepEqual(resolveExchanges(['hyperliquid', 'binance', 'hyperliquid']), [
+    'hyperliquid',
+    'binance',
+  ]);
+  assert.throws(() => resolveExchanges([]), /non-empty array/);
+  assert.throws(() => resolveExchanges(['unknown-venue']), /Unknown exchange/);
+  assert.throws(() => assertValidCandleInterval('7m'), /Unsupported candle interval/);
+  assert.throws(() => assertValidTimeoutMs(100), /timeoutMs must be/);
+  console.log('[0b/11] Input validation & exchange deduplication PASS');
+
+  // 0c. Verify subset-exchange graph execution
+  const subsetResult = await runMarketBrief({
+    symbol: 'SOL',
+    exchanges: ['hyperliquid', 'binance', 'bybit', 'hyperliquid'],
+    timeoutMs: 15_000,
+    spreadAlertBps: 10_000,
+    candleLimit: 4,
+  });
+  assert.ok(subsetResult.spread);
+  assert.equal(subsetResult.spread.errors.length, 0);
+  assert.equal(subsetResult.spread.tickers.length, 3);
+  assert.equal(subsetResult.brief?.exchangesTotal, 3);
+  console.log(
+    `[0c/11] Subset-exchange SOL graph PASS: 3/3 deduplicated venues ok, spread=${subsetResult.spread.crossExchangeSpreadBps} bps`,
+  );
+
   // 1. Verify all 10 active Siebly SDK exchanges are registered
   assert.equal(EXCHANGE_INFOS.length, 10, 'Expected 10 active exchanges');
-  console.log('[1/8] Exchanges registered:', EXCHANGE_INFOS.map((e) => e.id).join(', '));
+  console.log('[1/11] Exchanges registered:', EXCHANGE_INFOS.map((e) => e.id).join(', '));
 
   // 2. Fast-path StateGraph run (BTC, high alert threshold skips inspectLiquidity)
   const fastResult = await runMarketBrief({
@@ -41,7 +87,7 @@ async function main(): Promise<void> {
     'synthesizeBrief',
   ]);
   console.log(
-    `[2/8] Fast-path BTC graph PASS: 10/10 exchanges ok, spread=${fastResult.spread.crossExchangeSpreadBps} bps, bestBid=${fastResult.spread.bestBidExchange}@${fastResult.spread.bestBidPrice}, bestAsk=${fastResult.spread.bestAskExchange}@${fastResult.spread.bestAskPrice}, last1hClose=${fastResult.brief.latestCandleClose}`,
+    `[2/11] Fast-path BTC graph PASS: 10/10 exchanges ok, spread=${fastResult.spread.crossExchangeSpreadBps} bps, bestBid=${fastResult.spread.bestBidExchange}@${fastResult.spread.bestBidPrice}, bestAsk=${fastResult.spread.bestAskExchange}@${fastResult.spread.bestAskPrice}, last1hClose=${fastResult.brief.latestCandleClose}`,
   );
 
   // 3. Conditional deep-liquidity + live Hyperliquid WebSocket branch (ETH)
@@ -70,7 +116,7 @@ async function main(): Promise<void> {
     'Expected ETH mid price in live WS snapshot',
   );
   console.log(
-    `[3/8] Deep-liquidity + live WS ETH graph PASS: books=${deepResult.liquidityBooks.map((b) => b.exchange).join(',')}, liveEthMid=${deepResult.liveMidsSnapshot.symbolMid}, totalCoins=${deepResult.liveMidsSnapshot.totalCoins}`,
+    `[3/11] Deep-liquidity + live WS ETH graph PASS: books=${deepResult.liquidityBooks.map((b) => b.exchange).join(',')}, liveEthMid=${deepResult.liveMidsSnapshot.symbolMid}, totalCoins=${deepResult.liveMidsSnapshot.totalCoins}`,
   );
 
   // 4. Read-only Hyperliquid account branch (HLP vault)
@@ -90,7 +136,7 @@ async function main(): Promise<void> {
     'Expected positive HLP vault account value',
   );
   console.log(
-    `[4/8] Read-only HLP vault branch PASS: accountValue=$${accountResult.accountSummary.accountValue.toLocaleString('en-US')}, positions=${accountResult.accountSummary.positions.length}`,
+    `[4/11] Read-only HLP vault branch PASS: accountValue=$${accountResult.accountSummary.accountValue.toLocaleString('en-US')}, positions=${accountResult.accountSummary.positions.length}`,
   );
 
   // 5. Invalid Ethereum address guard
@@ -105,7 +151,7 @@ async function main(): Promise<void> {
     invalidAccountResult.accountError?.includes('Invalid Ethereum address'),
     'Expected clean invalid address error',
   );
-  console.log('[5/8] Invalid Ethereum address guard PASS:', invalidAccountResult.accountError);
+  console.log('[5/11] Invalid Ethereum address guard PASS:', invalidAccountResult.accountError);
 
   // 6. MemorySaver checkpointing and thread state retrieval
   const checkpointer = createMemoryCheckpointer();
@@ -121,7 +167,7 @@ async function main(): Promise<void> {
   assert.equal(savedState.values.symbol, 'BTC');
   assert.ok(savedState.values.brief, 'Expected brief persisted in MemorySaver checkpoint');
   console.log(
-    `[6/8] MemorySaver checkpointing PASS: thread=${threadId}, savedNodes=${savedState.values.visitedNodes.join(' -> ')}`,
+    `[6/11] MemorySaver checkpointing PASS: thread=${threadId}, savedNodes=${savedState.values.visitedNodes.join(' -> ')}`,
   );
 
   // 7. Node-by-node graph.stream() execution
@@ -142,7 +188,7 @@ async function main(): Promise<void> {
     'inspectHyperliquid',
     'synthesizeBrief',
   ]);
-  console.log('[7/8] graph.stream() PASS: streamed nodes =', streamedNodes.join(' -> '));
+  console.log('[7/11] graph.stream() PASS: streamed nodes =', streamedNodes.join(' -> '));
 
   // 8. LangChain @langchain/core tool() wrappers
   const exchangesJson = String(await listSupportedExchangesTool.invoke({}));
@@ -161,10 +207,15 @@ async function main(): Promise<void> {
   assert.equal(solBook.exchange, 'hyperliquid');
   assert.ok(solBook.bids.length > 0 && solBook.asks.length > 0);
   console.log(
-    `[8/8] LangChain tool() wrappers PASS: 10 exchanges listed, Hyperliquid SOL bid=${solBook.bids[0]?.price} ask=${solBook.asks[0]?.price} spread=${solBook.spreadBps} bps`,
+    `[8/11] LangChain tool() wrappers PASS: 10 exchanges listed, Hyperliquid SOL bid=${solBook.bids[0]?.price} ask=${solBook.asks[0]?.price} spread=${solBook.spreadBps} bps`,
   );
 
-  console.log('\nALL 8/8 LIVE MAINNET SMOKE CHECKS PASSED.');
+  assert.equal(
+    publicClientCacheSize(),
+    10,
+    'Expected all 10 active Siebly REST clients populated and reused in cache',
+  );
+  console.log('\nALL 11/11 LIVE MAINNET SMOKE CHECKS PASSED (10/10 cached Siebly SDK clients reused).');
   process.exit(0);
 }
 
