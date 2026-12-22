@@ -13,6 +13,9 @@ import {
   runMarketBrief,
 } from './index.js';
 import {
+  analyseCrossExchangeSpreadTool,
+  analyseHyperliquidFundingExtremesTool,
+  analyseOrderBookImbalanceTool,
   getOrderBookTool,
   listSupportedExchangesTool,
 } from './tools.js';
@@ -208,6 +211,44 @@ async function main(): Promise<void> {
   assert.ok(solBook.bids.length > 0 && solBook.asks.length > 0);
   console.log(
     `[8/11] LangChain tool() wrappers PASS: 10 exchanges listed, Hyperliquid SOL bid=${solBook.bids[0]?.price} ask=${solBook.asks[0]?.price} spread=${solBook.spreadBps} bps`,
+  );
+
+  // 9. Analytics LangChain tool() wrappers + MarketBrief analytics enrichment
+  const spreadAnalyticsJson = String(
+    await analyseCrossExchangeSpreadTool.invoke({
+      symbol: 'BTC',
+      exchanges: ['hyperliquid', 'binance', 'bybit', 'okx'],
+    }),
+  );
+  const spreadAnalytics = JSON.parse(spreadAnalyticsJson) as {
+    reportingCount: number;
+    medianMidPrice: number | null;
+    tightestExchange: string | null;
+  };
+  assert.ok(spreadAnalytics.reportingCount >= 3);
+  assert.ok(spreadAnalytics.medianMidPrice !== null && spreadAnalytics.medianMidPrice > 0);
+
+  const fundingExtremesJson = String(
+    await analyseHyperliquidFundingExtremesTool.invoke({ limit: 20, topN: 3 }),
+  );
+  const fundingExtremes = JSON.parse(fundingExtremesJson) as {
+    evaluatedCount: number;
+    totalOpenInterestUsd: number;
+  };
+  assert.ok(fundingExtremes.evaluatedCount >= 10);
+  assert.ok(fundingExtremes.totalOpenInterestUsd > 0);
+
+  const imbalanceJson = String(
+    await analyseOrderBookImbalanceTool.invoke({ exchange: 'hyperliquid', symbol: 'BTC', depth: 5 }),
+  );
+  const imbalance = JSON.parse(imbalanceJson) as {
+    totalNotionalUsd: number;
+    skew: string;
+  };
+  assert.ok(imbalance.totalNotionalUsd > 0);
+  assert.ok(['bid', 'ask', 'balanced'].includes(imbalance.skew));
+  console.log(
+    `[9/11] Analytics tool() wrappers PASS: BTC median=${spreadAnalytics.medianMidPrice}, tightest=${spreadAnalytics.tightestExchange}, HL OI=${Math.round(fundingExtremes.totalOpenInterestUsd).toLocaleString('en-US')}, HL BTC skew=${imbalance.skew}`,
   );
 
   assert.equal(

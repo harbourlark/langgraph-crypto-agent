@@ -1,4 +1,10 @@
 import type { CandleInterval } from '@siebly/hyperliquid-api';
+import type {
+  CandleSummary,
+  CrossExchangeSpreadSummary,
+  HyperliquidFundingExtremes,
+  OrderBookImbalance,
+} from './analytics.js';
 
 export const ALL_EXCHANGES = [
   'hyperliquid',
@@ -146,6 +152,10 @@ export interface MarketBrief {
   readonly liquidityVenuesChecked: ReadonlyArray<ExchangeId>;
   readonly liveHyperliquidMid: number | null;
   readonly accountValueUsd: number | null;
+  readonly spreadSummary: CrossExchangeSpreadSummary | null;
+  readonly candleSummary: CandleSummary | null;
+  readonly fundingExtremes: HyperliquidFundingExtremes | null;
+  readonly liquidityImbalances: ReadonlyArray<OrderBookImbalance>;
   readonly visitedNodes: ReadonlyArray<string>;
   readonly markdown: string;
 }

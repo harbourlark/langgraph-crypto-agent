@@ -27,7 +27,8 @@ START
 - **Lazy client caching**: `src/clients.ts` lazily creates and reuses one public Siebly REST client per exchange across graph nodes and tool calls, with zero hardcoded exchange URLs.
 - **Strict validation and timeouts**: `src/validation.ts` validates symbols, candle intervals, timeouts, Ethereum addresses, and deduplicates caller-supplied exchange lists.
 - **LangGraph.js native primitives**: `Annotation.Root`, conditional edges, `MemorySaver` thread checkpointing, and `graph.stream()` node-by-node streaming.
-- **LangChain `tool()` wrappers**: ready-to-bind `@langchain/core` tools (`listSupportedExchangesTool`, `getCrossExchangeSpreadTool`, `getOrderBookTool`, `getHyperliquidPerpsTool`, `getHyperliquidCandlesTool`, `getHyperliquidAccountTool`) with Zod schemas.
+- **Pure zero-network analytics subpath (`langgraph-crypto-agent/analytics`)**: deterministic helpers for L2 order book imbalance (`computeOrderBookImbalance`), cross-exchange mid-price dispersion (`summariseCrossExchangeSpread`), OHLCV candle summaries with VWAP (`summariseCandles`), and Hyperliquid funding APR extremes (`rankHyperliquidFundingExtremes`), also attached to every synthesized `MarketBrief`.
+- **9 LangChain `tool()` wrappers**: ready-to-bind `@langchain/core` tools (`listSupportedExchangesTool`, `getCrossExchangeSpreadTool`, `getOrderBookTool`, `getHyperliquidPerpsTool`, `getHyperliquidCandlesTool`, `getHyperliquidAccountTool`, `analyseOrderBookImbalanceTool`, `analyseCrossExchangeSpreadTool`, `analyseHyperliquidFundingExtremesTool`) with Zod schemas.
 
 ## Supported Exchanges (All 10 Active Siebly SDKs)
 
@@ -52,6 +53,7 @@ Requires Node.js >= 20.
 npm install
 npm run typecheck
 npm run build
+npm test
 npm run smoke
 ```
 
@@ -109,6 +111,7 @@ const tools = [
 - `langgraph-crypto-agent/tools` (LangChain `tool()` wrappers)
 - `langgraph-crypto-agent/exchanges` (market-data and Hyperliquid WebSocket helpers)
 - `langgraph-crypto-agent/clients` (`getPublicClient`, `getHyperliquidClient`, `clearClientCache`, `publicClientCacheSize`)
+- `langgraph-crypto-agent/analytics` (`computeOrderBookImbalance`, `summariseCrossExchangeSpread`, `summariseCandles`, `rankHyperliquidFundingExtremes`)
 - `langgraph-crypto-agent/validation` (`assertValidSymbol`, `resolveExchanges`, `assertValidCandleInterval`, `assertValidTimeoutMs`, `isValidEthereumAddress`)
 
 ## Security and API Keys

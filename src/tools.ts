@@ -9,6 +9,11 @@ import {
   fetchOrderBook,
   isValidEthereumAddress,
 } from './exchanges.js';
+import {
+  computeOrderBookImbalance,
+  rankHyperliquidFundingExtremes,
+  summariseCrossExchangeSpread,
+} from './analytics.js';
 import { ALL_EXCHANGES, VALID_CANDLE_INTERVALS } from './types.js';
 
 const exchangeSchema = z.enum(ALL_EXCHANGES);
@@ -129,6 +134,60 @@ export const getHyperliquidAccountTool = tool(
   },
 );
 
+export const analyseOrderBookImbalanceTool = tool(
+  async ({ exchange, symbol, depth }) => {
+    const book = await fetchOrderBook(exchange, symbol, depth);
+    return JSON.stringify(computeOrderBookImbalance(book, depth));
+  },
+  {
+    name: 'analyse_orderbook_imbalance',
+    description:
+      'Fetch an L2 order book via the exchange Siebly SDK and compute top-of-book bid/ask USD notional depth and imbalance ratio in [-1, 1].',
+    schema: z.object({
+      exchange: exchangeSchema.describe('Exchange identifier'),
+      symbol: z.string().min(1).describe('Base asset symbol such as BTC, ETH, or SOL'),
+      depth: z.number().int().min(1).max(20).optional().default(5),
+    }),
+  },
+);
+
+export const analyseCrossExchangeSpreadTool = tool(
+  async ({ symbol, exchanges, timeoutMs }) => {
+    const spread = await fetchCrossExchangeSpread(symbol, exchanges, { timeoutMs });
+    return JSON.stringify(summariseCrossExchangeSpread(spread));
+  },
+  {
+    name: 'analyse_cross_exchange_spread',
+    description:
+      'Fetch live cross-exchange spreads across all 10 active Siebly SDK venues (or a subset) and compute median/mean mid price, dispersion in bps, and tightest/widest venues.',
+    schema: z.object({
+      symbol: z.string().min(1).describe('Base asset symbol such as BTC, ETH, or SOL'),
+      exchanges: z
+        .array(exchangeSchema)
+        .min(1)
+        .optional()
+        .describe('Optional subset of exchanges to query'),
+      timeoutMs: z.number().int().min(500).max(120_000).optional(),
+    }),
+  },
+);
+
+export const analyseHyperliquidFundingExtremesTool = tool(
+  async ({ limit, topN }) => {
+    const perps = await fetchHyperliquidPerps({ sort: 'openInterest', limit });
+    return JSON.stringify(rankHyperliquidFundingExtremes(perps, topN));
+  },
+  {
+    name: 'analyse_hyperliquid_funding_extremes',
+    description:
+      'Fetch live Hyperliquid perpetuals via @siebly/hyperliquid-api and rank the highest positive and most negative funding APR markets along with aggregate OI and volume.',
+    schema: z.object({
+      limit: z.number().int().min(1).max(100).optional().default(30),
+      topN: z.number().int().min(1).max(20).optional().default(5),
+    }),
+  },
+);
+
 export function createCryptoMarketTools() {
   return [
     listSupportedExchangesTool,
@@ -137,5 +196,8 @@ export function createCryptoMarketTools() {
     getHyperliquidPerpsTool,
     getHyperliquidCandlesTool,
     getHyperliquidAccountTool,
+    analyseOrderBookImbalanceTool,
+    analyseCrossExchangeSpreadTool,
+    analyseHyperliquidFundingExtremesTool,
   ] as const;
 }

@@ -1,6 +1,6 @@
 {
   "name": "langgraph-crypto-agent",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "LangGraph.js stateful multi-node market intelligence workflow and tools for Hyperliquid perpetuals and 10 crypto exchanges in strict TypeScript. No API keys needed.",
   "type": "module",
   "license": "MIT",
@@ -30,13 +30,18 @@
     "./validation": {
       "types": "./dist/validation.d.ts",
       "import": "./dist/validation.js"
+    },
+    "./analytics": {
+      "types": "./dist/analytics.d.ts",
+      "import": "./dist/analytics.js"
     }
   },
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
-    "prepublishOnly": "npm run typecheck && npm run build",
-    "smoke": "npm run build && node dist/smoke.js"
+    "prepublishOnly": "npm run typecheck && npm run build && npm test",
+    "smoke": "npm run build && node dist/smoke.js",
+    "test": "node --test test/*.test.mjs"
   },
   "keywords": [
     "langgraph",

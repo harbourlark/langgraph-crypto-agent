@@ -14,3 +14,4 @@ export {
 } from './exchanges.js';
 export * from './graph.js';
 export * from './tools.js';
+export * from './analytics.js';

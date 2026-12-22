@@ -1,4 +1,10 @@
 import {
+  computeOrderBookImbalance,
+  rankHyperliquidFundingExtremes,
+  summariseCandles,
+  summariseCrossExchangeSpread,
+} from './analytics.js';
+import {
   Annotation,
   END,
   MemorySaver,
@@ -256,6 +262,15 @@ function synthesizeBriefNode(
   const latestCandle =
     state.candles.length > 0 ? state.candles[state.candles.length - 1] ?? null : null;
   const visitedNodes = [...state.visitedNodes, 'synthesizeBrief'];
+  const spreadSummary = spread ? summariseCrossExchangeSpread(spread) : null;
+  const candleSummary = summariseCandles(state.candles);
+  const fundingExtremes =
+    state.hyperliquidPerps.length > 0
+      ? rankHyperliquidFundingExtremes(state.hyperliquidPerps, 3)
+      : null;
+  const liquidityImbalances = state.liquidityBooks.map((book) =>
+    computeOrderBookImbalance(book, 5),
+  );
 
   const lines: string[] = [
     `# ${symbol} Market Intelligence Brief`,
@@ -267,6 +282,11 @@ function synthesizeBriefNode(
     `- Best bid: ${spread?.bestBidExchange ?? 'n/a'} @ ${spread?.bestBidPrice ?? 'n/a'}`,
     `- Best ask: ${spread?.bestAskExchange ?? 'n/a'} @ ${spread?.bestAskPrice ?? 'n/a'}`,
     `- Cross-exchange spread: ${spreadBps !== null ? `${spreadBps} bps` : 'n/a'} (alert threshold: ${state.spreadAlertBps} bps, triggered: ${spreadAlertTriggered})`,
+    ...(spreadSummary && spreadSummary.dispersionBps !== null
+      ? [
+          `- Mid-price dispersion: ${spreadSummary.dispersionBps} bps (median ${spreadSummary.medianMidPrice}, tightest: ${spreadSummary.tightestExchange ?? 'n/a'} @ ${spreadSummary.tightestSpreadBps ?? 'n/a'} bps)`,
+        ]
+      : []),
   ];
 
   if (hlPerp) {
@@ -283,6 +303,11 @@ function synthesizeBriefNode(
   if (latestCandle) {
     lines.push(
       `- Latest ${state.candleInterval} close (${state.candles.length} bars): ${latestCandle.close}`,
+    );
+  }
+  if (candleSummary) {
+    lines.push(
+      `- Candle period change: ${candleSummary.changePercent}% (range ${candleSummary.rangePercent}%, VWAP ${candleSummary.vwap ?? 'n/a'})`,
     );
   }
 
@@ -331,6 +356,10 @@ function synthesizeBriefNode(
     liquidityVenuesChecked: state.liquidityBooks.map((b) => b.exchange),
     liveHyperliquidMid: state.liveMidsSnapshot?.symbolMid ?? null,
     accountValueUsd: state.accountSummary?.accountValue ?? null,
+    spreadSummary,
+    candleSummary,
+    fundingExtremes,
+    liquidityImbalances,
     visitedNodes,
     markdown: lines.join('\n'),
   };
