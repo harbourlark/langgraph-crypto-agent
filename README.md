@@ -1,5 +1,7 @@
 # langgraph-crypto-agent
 
+[![npm version](https://img.shields.io/npm/v/langgraph-crypto-agent.svg)](https://www.npmjs.com/package/langgraph-crypto-agent)
+
 A stateful [LangGraph.js](https://github.com/langchain-ai/langgraphjs) multi-node market intelligence workflow and tool kit in strict TypeScript covering Hyperliquid perpetuals and all 10 active [Siebly](https://siebly.io/) crypto exchange SDKs. No API keys or LLM credentials are needed to run the graph or the live mainnet smoke test.
 
 Built on the [Siebly](https://siebly.com/) TypeScript exchange SDKs ([docs.siebly.com](https://docs.siebly.com/), [Hyperliquid docs](https://docs.siebly.com/hyperliquid/)).
